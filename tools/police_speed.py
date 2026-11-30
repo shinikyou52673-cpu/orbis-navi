@@ -8,7 +8,7 @@
      → 境界が無ければ地点の周り半径300m → 30m広げた範囲の道路を地図タイルから切り出す。
 必要なもの：pdftotext、shapely、mapbox-vector-tile（pip install --break-system-packages shapely mapbox-vector-tile）
 """
-import argparse, datetime, json, math, os, re, subprocess, sys, time, urllib.parse, urllib.request
+import argparse, datetime, json, math, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PDF_URL = 'https://www.keishicho.metro.tokyo.lg.jp/kotsu/torishimari/kokai_juten/kokai.files/speeding.pdf'
@@ -58,11 +58,13 @@ def place_queries(place):
     p = z2h(place).replace('付近', '').strip()
     p = re.sub(r'(\d+)目$', r'\1丁目', p)                      # 「４目」の誤記
     qs = []
-    m = re.match(r'^(.+?[区市町村])(.+?)(\d+)丁目(?:(\d+)番)?$', p)
+    m = (re.match(r'^(.+?[区市])(.+?)(\d+)丁目(?:(\d+)番)?$', p)          # 区・市を先に（「東村山市」を「東村」で切らない）
+         or re.match(r'^(.+?[区市町村])(.+?)(\d+)丁目(?:(\d+)番)?$', p))
     if m:
         ward, town, cho = m.group(1), m.group(2), m.group(3)
         qs.append(('chome', f'東京都{ward}{town}{num2kanji(cho)}丁目'))
         qs.append(('town', f'東京都{ward}{town}'))
+        qs.append(('town', f'{town} {ward}'))              # 「東京都○○市△△町」で町の境界が出ない場合（例：東村山市美住町）
     else:
         m = re.match(r'^(.+?[区市町村])(.+?)(\d+)番$', p)
         if m:
@@ -73,8 +75,11 @@ def place_queries(place):
 
 def nominatim(q):
     url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&polygon_geojson=1&limit=5&countrycodes=jp&q=' + urllib.parse.quote(q)
-    time.sleep(1.1)
-    return json.loads(http(url))
+    for attempt in range(3):                                   # 混雑時の一時的な拒否（HTTP 429/629）は待って再試行
+        time.sleep(1.1 if attempt == 0 else 10 * attempt)
+        try: return json.loads(http(url))
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 629, 503) or attempt == 2: raise
 
 def area_km2(geom):
     from shapely.geometry import shape
