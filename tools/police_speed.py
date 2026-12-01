@@ -65,6 +65,10 @@ def place_queries(place):
         qs.append(('chome', f'東京都{ward}{town}{num2kanji(cho)}丁目'))
         qs.append(('town', f'東京都{ward}{town}'))
         qs.append(('town', f'{town} {ward}'))              # 「東京都○○市△△町」で町の境界が出ない場合（例：東村山市美住町）
+        if '之' in town:                                   # 表記ゆれ（例：PDF「杉並区堀之内」→ 町名は「堀ノ内」）。
+            alt = town.replace('之', 'ノ')                  # 元の表記で見つからないときだけ試す（足立区堀之内は元の表記で見つかる）
+            qs.append(('chome', f'東京都{ward}{alt}{num2kanji(cho)}丁目'))
+            qs.append(('town', f'東京都{ward}{alt}'))
     else:
         m = re.match(r'^(.+?[区市町村])(.+?)(\d+)番$', p)
         if m:
